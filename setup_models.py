@@ -4,9 +4,11 @@ import hashlib
 import json
 import urllib.request
 import shutil
+import sys
 
 root = Path(__file__).resolve().parent / "models"
 for folder, repo, files in [
+    ("zh", "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17", ["tokens.txt","model.int8.onnx"]),
     ("asr", "Systran/faster-whisper-base", ["config.json","tokenizer.json","vocabulary.txt","model.bin"]),
     ("mt", "JustFrederik/nllb-200-distilled-600M-ct2-int8",
      ["config.json","sentencepiece.bpe.model","shared_vocabulary.txt","model.bin"])
@@ -35,3 +37,11 @@ for folder, repo, files in [
             raise ValueError(f"Download verification failed: {name}")
         temp.replace(path)
     print("Verified",repo,meta["sha"])
+
+
+if sys.platform == "win32":
+    from setup_qwen import install
+    install()
+
+from quality import install as install_quality
+install_quality()

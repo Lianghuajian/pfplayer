@@ -7,4 +7,4 @@ sentencepiece==0.2.3
 PySide6-Essentials==6.12.1
 python-mpv==1.0.8
 nvidia-cublas-cu12==12.9.2.10; sys_platform == "win32"
-
+sherpa-onnx==2.0.4

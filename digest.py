@@ -1,21 +1,26 @@
 import re
 from collections import Counter
 from math import sqrt
-from PySide6.QtWidgets import QDialog, QVBoxLayout, QLabel, QPushButton
-from PySide6.QtCore import Qt
+def seconds(mark):
+    h,m,s=mark.replace(",",".").split(":")
+    return int(h)*3600+int(m)*60+float(s)
 
 
-def highlights(path):
-    rows = []
+def read_rows(path):
+    rows=[]
     for block in re.split(r"\n\s*\n", path.read_text(encoding="utf-8-sig").strip()):
-        match = re.search(r"(\d+):(\d\d):(\d\d),(\d+) --> [^\n]+\n(.+)", block, re.S)
-        if not match:
-            continue
-        h, m, s, ms = map(int, match.groups()[:4])
-        line = " ".join(match[5].split())
+        match=re.search(r"([\d:,]+) --> ([\d:,]+)[^\n]*\n(.+)",block,re.S)
+        if match:
+            rows.append((seconds(match[1]),seconds(match[2])," ".join(match[3].split())))
+    return rows
+
+
+def highlights(cues):
+    rows=[]
+    for start,end,line in cues:
         chars = re.sub(r"[\W_]", "", line)
         tokens = set(zip(chars, chars[1:]))
-        rows.append((3600*h+60*m+s+ms/1000, line, tokens))
+        rows.append((start,line,tokens))
     if not rows:
         return []
     count = min(8, len(rows), max(3, round(sqrt(len(rows)))))
@@ -36,26 +41,32 @@ def highlights(path):
             result.append((start,line))
     return result
 
-
-def show_digest(player):
-    rows = highlights(player.base.with_suffix(".zh-CN.srt"))
-    dialog = QDialog(player)
-    dialog.setWindowTitle("对白速览")
-    dialog.resize(620,420)
-    layout = QVBoxLayout(dialog)
-    layout.addWidget(QLabel("按对白顺序摘选中文字幕，点击回到原片" if rows else "没有可用对白"))
-    def jump(t):
-        player.engine.seek(t,"absolute+exact")
-        player.engine.pause=False
-        dialog.accept()
-    for t,line in rows:
-        h,rem=divmod(int(t),3600)
-        button=QPushButton(f"{h:02}:{rem//60:02}:{rem%60:02}     "+dialog.fontMetrics().elidedText(line,Qt.ElideRight,425))
-        button.setToolTip(line)
-        button.setStyleSheet("text-align:left")
-        button.clicked.connect(lambda _,pos=t:jump(pos))
-        layout.addWidget(button)
-    layout.addStretch()
-    dialog.setAttribute(Qt.WA_DeleteOnClose)
-    dialog.open()
-
+def revise(base, row, original, text):
+    """Change only one cue in the selected video's generated subtitle cache."""
+    import tempfile
+    from pathlib import Path
+    changes=[]
+    for suffix in (".zh-CN.srt",".dual.srt"):
+        path=base.with_suffix(suffix)
+        if not path.exists() and suffix==".dual.srt":
+            continue
+        before=path.read_text(encoding="utf8")
+        blocks=before.split("\n\n")
+        lines=blocks[row].splitlines() if row<len(blocks) else []
+        if len(lines)<3 or lines[2].strip()!=original:
+            raise ValueError("字幕已变化，请重新打开视频后校对")
+        lines[2]=text
+        blocks[row]="\n".join(lines)
+        changes.append((path,before,"\n\n".join(blocks)))
+    with tempfile.TemporaryDirectory(dir=base.parent) as folder:
+        saved=[]
+        try:
+            for path,before,after in changes:
+                tmp=Path(folder)/path.name
+                tmp.write_text(after,encoding="utf8")
+                tmp.replace(path)
+                saved.append((path,before))
+        except OSError:
+            for path,before in saved:
+                path.write_text(before,encoding="utf8")
+            raise
